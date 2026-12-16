@@ -1,0 +1,1964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Battery Cell Monitor v2 — Live Interactive Analyzer</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --panel-alt: #1e293b;
+    --border: #2a374b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --good: #22c55e;
+    --warn: #f59e0b;
+    --bad: #ef4444;
+    --grid: rgba(148, 163, 184, 0.14);
+    --grid-strong: rgba(148, 163, 184, 0.28);
+    --canvas-bg: #0d1526;
+    --tooltip-bg: rgba(15, 23, 42, 0.95);
+    --btn-bg: #1e293b;
+    --btn-hover: #2c3b52;
+  }
+  body.light {
+    --bg: #f1f5f9;
+    --panel: #ffffff;
+    --panel-alt: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --good: #16a34a;
+    --warn: #d97706;
+    --bad: #dc2626;
+    --grid: rgba(15, 23, 42, 0.08);
+    --grid-strong: rgba(15, 23, 42, 0.20);
+    --canvas-bg: #ffffff;
+    --tooltip-bg: rgba(255, 255, 255, 0.96);
+    --btn-bg: #f1f5f9;
+    --btn-hover: #e2e8f0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+    user-select: none;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  /* Header / Toolbar */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 14px;
+    margin-right: 6px;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.18);
+    color: var(--accent);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  .sep {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+  select, input[type="text"], input[type="number"] {
+    background: var(--panel-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12.5px;
+    outline: none;
+  }
+  select:focus, input:focus { border-color: var(--accent); }
+  button {
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, transform 0.06s;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  button:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--accent); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+  button.primary:hover:not(:disabled) { background: #0369a1; }
+  button.good { background: #15803d; border-color: #16a34a; color: #fff; }
+  button.good:hover:not(:disabled) { background: #166534; }
+  button.danger { background: #b91c1c; border-color: #dc2626; color: #fff; }
+  button.danger:hover:not(:disabled) { background: #991b1b; }
+  button.active-pill { background: rgba(56, 189, 248, 0.22); border-color: var(--accent); color: var(--accent); }
+
+  .logbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+  }
+  .logbar input.csv-path {
+    flex: 1 1 240px;
+    min-width: 180px;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+  }
+
+  /* Alert Banner */
+  .alert {
+    display: none;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+  }
+  .alert.show { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .alert.warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: var(--warn); }
+  .alert.error { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.5); color: var(--bad); }
+  .alert.info { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: var(--accent); }
+
+  /* Cell Cards Grid */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(115px, 1fr)) minmax(150px, 1.15fr);
+    gap: 8px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 10px;
+    cursor: pointer;
+    transition: border-color 0.12s, opacity 0.12s, background 0.12s;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 4px;
+    background: var(--swatch, var(--accent));
+  }
+  .card:hover { border-color: var(--swatch, var(--accent)); background: var(--panel-alt); }
+  .card.hidden-series { opacity: 0.42; }
+  .card.summary { cursor: default; }
+  .card.summary::before { background: var(--muted); }
+  .card-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  .card-val {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    color: var(--text);
+  }
+  .card-sub {
+    display: flex;
+    justify-content: space-between;
+    font-family: Consolas, monospace;
+    font-size: 10.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  /* Chart Workspace */
+  .chart-wrap {
+    flex: 1 1 auto;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .chart-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-alt);
+    font-size: 12px;
+  }
+  .btn-group { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .canvas-host {
+    flex: 1 1 auto;
+    position: relative;
+    background: var(--canvas-bg);
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+    touch-action: none;
+    -ms-touch-action: none;
+  }
+  .chart-hint {
+    position: absolute;
+    left: 68px;
+    bottom: 34px;
+    font-size: 11px;
+    color: var(--muted);
+    pointer-events: none;
+    background: var(--tooltip-bg);
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    opacity: 0.82;
+  }
+
+  /* Floating Inspector Tooltip */
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    display: none;
+    background: var(--tooltip-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    min-width: 215px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.38);
+    font-size: 12px;
+    z-index: 20;
+  }
+  .tt-time {
+    font-family: Consolas, monospace;
+    font-weight: 700;
+    color: var(--accent);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .tt-wall { font-weight: 400; color: var(--muted); font-size: 11px; }
+  .tt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-family: Consolas, monospace;
+  }
+  .tt-row.closest {
+    background: rgba(56, 189, 248, 0.22);
+    font-weight: 700;
+  }
+  .tt-left { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .tt-foot {
+    border-top: 1px solid var(--border);
+    margin-top: 5px;
+    padding-top: 4px;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* Status Bar */
+  .statusbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 2px 4px;
+  }
+  .status-dot {
+    width: 9px; height: 9px; border-radius: 50%; display: inline-block;
+    background: var(--muted); margin-right: 6px;
+  }
+  .status-dot.live { background: var(--good); box-shadow: 0 0 8px var(--good); }
+  .status-dot.warn { background: var(--warn); }
+  .status-dot.err  { background: var(--bad); }
+
+  /* Calibration Modal */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    z-index: 50;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 720px;
+    max-width: 95vw;
+    max-height: 92vh;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+  }
+  .modal-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .modal-hdr h2 { font-size: 16px; }
+  table.cal-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin: 10px 0 12px;
+    font-family: Consolas, monospace;
+  }
+  table.cal-tbl th, table.cal-tbl td {
+    border: 1px solid var(--border);
+    padding: 5px 8px;
+    text-align: right;
+  }
+  table.cal-tbl th { background: var(--panel-alt); color: var(--muted); font-family: "Segoe UI", sans-serif; }
+  table.cal-tbl td:first-child, table.cal-tbl th:first-child,
+  table.cal-tbl td:nth-child(2), table.cal-tbl th:nth-child(2) { text-align: left; }
+  .cal-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .cal-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cal-msg { font-size: 12.5px; margin: 6px 0 10px; min-height: 20px; }
+  .offline-hide { display: inline-flex; }
+  body.offline-mode .live-only { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP CONNECTION BAR -->
+  <div class="topbar">
+    <div class="brand">
+      <span>Battery Cell Monitor</span>
+      <span class="badge">v2.0</span>
+    </div>
+
+    <div class="btn-group live-only">
+      <select id="selPort" style="min-width:190px;"></select>
+      <button id="btnRefreshPorts" title="Refresh COM ports">Refresh</button>
+      <button id="btnConnect" class="primary">Connect</button>
+      <div class="sep"></div>
+      <label style="font-size:12px;color:var(--muted);">Rate:</label>
+      <select id="selInterval" title="Arduino sample interval">
+        <option value="50">50 ms (20 Hz)</option>
+        <option value="100" selected>100 ms (10 Hz)</option>
+        <option value="200">200 ms (5 Hz)</option>
+        <option value="500">500 ms (2 Hz)</option>
+        <option value="1000">1 s (1 Hz)</option>
+        <option value="2000">2 s</option>
+        <option value="5000">5 s (Overnight)</option>
+        <option value="10000">10 s (Overnight)</option>
+        <option value="60000">60 s (Long Log)</option>
+      </select>
+      <button id="btnCalWizard">Calibration Wizard</button>
+    </div>
+
+    <div style="margin-left:auto;" class="btn-group">
+      <button id="btnOpenCsv" class="live-only">Open CSV...</button>
+      <button id="btnExportHtml" class="live-only">Save Interactive Chart (.html)</button>
+      <button id="btnTheme" title="Toggle Dark/Light theme">Light Mode</button>
+    </div>
+  </div>
+
+  <!-- CSV LOGGING BAR -->
+  <div class="logbar live-only">
+    <span style="font-weight:700;color:var(--muted);">CSV Log:</span>
+    <input id="txtCsvPath" class="csv-path" type="text" placeholder="Choose where to save CSV..." />
+    <button id="btnBrowseCsv">Browse...</button>
+    <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);cursor:pointer;" title="Reset elapsed time to 0.0s when starting a new log">
+      <input type="checkbox" id="chkResetOnStart" checked /> Reset 0s on Start
+    </label>
+    <button id="btnStartStop" class="good">Start Logging</button>
+    <button id="btnClearGraph" title="Clear graph & reset elapsed timer to 0.0s">Clear / Reset 0s</button>
+    <span id="lblLoggedInfo" style="font-family:Consolas,monospace;font-size:12px;color:var(--muted);margin-left:auto;">Logged: 0</span>
+  </div>
+
+  <!-- ALERT BANNER -->
+  <div id="alertBanner" class="alert">
+    <span id="alertText"></span>
+  </div>
+
+  <!-- LIVE TELEMETRY CARDS (Also Interactive Legend!) -->
+  <div class="cards" id="cardsContainer"></div>
+
+  <!-- INTERACTIVE GRAPH WORKSPACE -->
+  <div class="chart-wrap">
+    <div class="chart-toolbar">
+      <div class="btn-group">
+        <span style="font-weight:700;color:var(--muted);margin-right:2px;">View:</span>
+        <button id="btnModeCells" class="active-pill">Cell Voltages (1-6)</button>
+        <button id="btnModeTaps">Absolute Taps (A1-A6)</button>
+        <div class="sep"></div>
+        <span style="font-weight:700;color:var(--muted);margin-right:2px;">Window:</span>
+        <button class="win-btn active-pill" data-win="0">All</button>
+        <button class="win-btn" data-win="10">10s</button>
+        <button class="win-btn" data-win="30">30s</button>
+        <button class="win-btn" data-win="60">60s</button>
+        <button class="win-btn" data-win="300">5m</button>
+        <button class="win-btn" data-win="3600">1h</button>
+      </div>
+      <div class="btn-group">
+        <button id="btnTouchScrub" title="Slide 1 finger across the graph to scrub the crosshair &amp; read values without panning">Touch Scrub</button>
+        <button id="btnBoxZoom" title="Drag a box on the chart (mouse or 1-finger touch) to zoom into a spike (or Shift+Drag)">Box Zoom</button>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--muted);">
+          <input type="checkbox" id="chkAutoY" checked /> Auto-Scale Y
+        </label>
+        <button id="btnFollowLive" class="active-pill">Follow Live</button>
+        <button id="btnResetZoom">Reset Zoom</button>
+      </div>
+    </div>
+
+    <div class="canvas-host" id="canvasHost">
+      <canvas id="chartCanvas"></canvas>
+      <div class="tooltip" id="tooltip"></div>
+      <div class="chart-hint" id="chartHint">Wheel / 2-Finger Pinch: Zoom &bull; Drag: Pan &bull; Tap / Hover: Inspect &bull; Shift+Drag: Box Zoom &bull; Double-Click / Double-Tap: Reset</div>
+    </div>
+  </div>
+
+  <!-- STATUS BAR -->
+  <div class="statusbar">
+    <div>
+      <span id="statusDot" class="status-dot"></span>
+      <span id="lblStatus">Initializing...</span>
+    </div>
+    <div id="lblRightMeta" style="font-family:Consolas,monospace;">Points: 0 | EEPROM: ---</div>
+  </div>
+</div>
+
+<!-- 2-POINT CALIBRATION WIZARD MODAL -->
+<div class="modal-backdrop" id="calModal">
+  <div class="modal">
+    <div class="modal-hdr">
+      <h2>2-Point Linear Calibration Wizard (16-Slot Circular EEPROM)</h2>
+      <button id="btnCloseCal">Close</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--muted);margin-bottom:6px;">
+      Apply two known voltages to the selected battery tap(s) or analog pin(s). The Nano computes a linear equation (<b>V = m &middot; ADC + b</b>) and saves it to the next slot in its 16-slot circular EEPROM. Uncalibrated pins default to 0&ndash;3.3 V.
+    </p>
+    <div id="lblCalSlot" style="font-family:Consolas,monospace;font-size:12.5px;color:var(--accent);font-weight:700;">EEPROM Status: Loading...</div>
+    <table class="cal-tbl">
+      <thead>
+        <tr>
+          <th>Pin / Tap</th>
+          <th>Status</th>
+          <th>Slope (m)</th>
+          <th>Offset (b)</th>
+          <th>Live ADC (64x)</th>
+          <th>Live Volts</th>
+        </tr>
+      </thead>
+      <tbody id="calTableBody"></tbody>
+    </table>
+
+    <div class="cal-grid">
+      <div class="cal-row" style="grid-column: 1 / -1;">
+        <label style="font-weight:700;font-size:12.5px;">Target Pin(s):</label>
+        <select id="selCalTarget" style="min-width:230px;">
+          <option value="63">All Pins at Once (A1 - A6)</option>
+          <option value="1">A1 Only (Tap 1 / Cell 1)</option>
+          <option value="2">A2 Only (Tap 2)</option>
+          <option value="4">A3 Only (Tap 3)</option>
+          <option value="8">A4 Only (Tap 4)</option>
+          <option value="16">A5 Only (Tap 5)</option>
+          <option value="32">A6 Only (Tap 6)</option>
+        </select>
+        <button id="btnCalRefresh" style="margin-left:auto;">Refresh Readings</button>
+      </div>
+
+      <div class="cal-row">
+        <label style="font-size:12.5px;">Point 1 Known V:</label>
+        <input id="txtCalV1" type="number" step="0.001" value="0.500" style="width:90px;" />
+        <button id="btnCalStep1" class="primary">1. Capture Point 1</button>
+      </div>
+
+      <div class="cal-row">
+        <label style="font-size:12.5px;">Point 2 Known V:</label>
+        <input id="txtCalV2" type="number" step="0.001" value="3.000" style="width:90px;" />
+        <button id="btnCalStep2" class="good" disabled>2. Capture Point 2 &amp; Save</button>
+      </div>
+    </div>
+
+    <div id="lblCalMsg" class="cal-msg" style="color:var(--muted);">Step 1: Connect your first known voltage, enter it above, and click "1. Capture Point 1".</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <button id="btnCalReset" class="danger">Reset Selected to Default (0 - 3.3V)</button>
+      <button id="btnCalDone">Done</button>
+    </div>
+  </div>
+</div>
+
+<!--__EMBEDDED_DATA_PLACEHOLDER__-->
+
+<script>
+(() => {
+  'use strict';
+
+  const CELL_COLORS = ['#38bdf8', '#4ade80', '#facc15', '#fb923c', '#f472b6', '#a78bfa'];
+  const CELL_COLORS_LIGHT = ['#0284c7', '#16a34a', '#ca8a04', '#ea580c', '#db2777', '#7c3aed'];
+  const isOfflineReport = !!window.__EMBEDDED_DATA__;
+
+  if (isOfflineReport) {
+    document.body.classList.add('offline-mode');
+  }
+
+  // --- Data Store (Columnar Float64Arrays/Arrays for speed with 100k+ points) ---
+  let data = {
+    ids: [],
+    t: [],          // Elapsed seconds (float)
+    wall: [],       // Wall clock strings
+    cells: [[], [], [], [], [], []],
+    taps:  [[], [], [], [], [], []],
+    minC:  [Infinity, Infinity, Infinity, Infinity, Infinity, Infinity],
+    maxC:  [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity, -Infinity]
+  };
+  let lastSampleId = -1;
+
+  // --- App & Chart State ---
+  let state = {
+    connected: false,
+    wantConnection: false,
+    logging: false,
+    port: '',
+    fwVersion: '',
+    calInfo: { slot: -1, seq: 0, mask: 0, slopes: [0.0032258,0.0032258,0.0032258,0.0032258,0.0032258,0.0032258], offsets: [0,0,0,0,0,0] },
+    viewMode: 'cells', // 'cells' or 'taps'
+    visible: [true, true, true, true, true, true],
+    spotlightIdx: -1,  // Highlighted series from legend hover
+    followLive: !isOfflineReport,
+    windowSec: 0,      // 0 = All, >0 = last N seconds
+    autoY: true,
+    boxZoomMode: false,
+    touchScrubMode: false,
+    touchPinned: false,
+    xMin: 0, xMax: 10,
+    yMin: 0, yMax: 4.5,
+    hoverIdx: -1,
+    closestSeries: -1,
+    mouseX: -1, mouseY: -1,
+    isDragging: false,
+    isBoxZooming: false,
+    dragStartX: 0, dragStartY: 0,
+    dragCurrX: 0, dragCurrY: 0,
+    dragXMin: 0, dragXMax: 0,
+    dragYMin: 0, dragYMax: 0,
+    lightTheme: false
+  };
+
+  // --- DOM References ---
+  const $ = id => document.getElementById(id);
+  const canvas = $('chartCanvas');
+  const ctx = canvas.getContext('2d');
+  const canvasHost = $('canvasHost');
+  const tooltip = $('tooltip');
+  const cardsContainer = $('cardsContainer');
+
+  function palette() { return state.lightTheme ? CELL_COLORS_LIGHT : CELL_COLORS; }
+
+  // --- Build Telemetry / Legend Cards ---
+  const cardEls = [];
+  function buildCards() {
+    cardsContainer.innerHTML = '';
+    cardEls.length = 0;
+    const pal = palette();
+    for (let i = 0; i < 6; i++) {
+      const el = document.createElement('div');
+      el.className = 'card' + (state.visible[i] ? '' : ' hidden-series');
+      el.style.setProperty('--swatch', pal[i]);
+      el.title = `Click to toggle Cell ${i+1} trace. Hover to spotlight Cell ${i+1} on the graph.`;
+      el.innerHTML = `
+        <div class="card-hdr">
+          <span style="color:${pal[i]}">&#9679; Cell ${i+1}</span>
+          <span id="cTap${i}">A${i+1}: ---</span>
+        </div>
+        <div class="card-val" id="cVal${i}">---.---- V</div>
+        <div class="card-sub">
+          <span id="cMin${i}">Min: ---</span>
+          <span id="cMax${i}">Max: ---</span>
+        </div>`;
+      el.addEventListener('mouseenter', () => { state.spotlightIdx = i; requestDraw(); });
+      el.addEventListener('mouseleave', () => { state.spotlightIdx = -1; requestDraw(); });
+      el.addEventListener('click', () => {
+        state.visible[i] = !state.visible[i];
+        el.classList.toggle('hidden-series', !state.visible[i]);
+        requestDraw();
+      });
+      cardsContainer.appendChild(el);
+      cardEls.push(el);
+    }
+
+    // Summary Pack Card
+    const sum = document.createElement('div');
+    sum.className = 'card summary';
+    sum.innerHTML = `
+      <div class="card-hdr">
+        <span>Pack Summary</span>
+        <span id="cElapsed">0.0s</span>
+      </div>
+      <div class="card-val" id="cPackTotal">---.---- V</div>
+      <div class="card-sub">
+        <span id="cSpread">Spread: --- mV</span>
+        <span id="cCount">0 pts</span>
+      </div>`;
+    cardsContainer.appendChild(sum);
+  }
+  buildCards();
+
+  function formatElapsed(sec, precise = false) {
+    if (!isFinite(sec)) return '0.0s';
+    const neg = sec < 0 ? '-' : '';
+    const s = Math.abs(sec);
+    if (s < 60) {
+      return neg + (precise ? s.toFixed(3) : (s < 10 ? s.toFixed(2) : s.toFixed(1))) + 's';
+    }
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    const remStr = precise ? rem.toFixed(3).padStart(6, '0') : rem.toFixed(1).padStart(4, '0');
+    if (hrs > 0) {
+      return `${neg}${hrs}h ${String(mins).padStart(2,'0')}m ${Math.floor(rem).toString().padStart(2,'0')}s`;
+    }
+    return `${neg}${mins}m ${remStr}s`;
+  }
+
+  function clearDataStore() {
+    data.ids = [];
+    data.t = [];
+    data.wall = [];
+    for (let i = 0; i < 6; i++) {
+      data.cells[i] = [];
+      data.taps[i] = [];
+      data.minC[i] = Infinity;
+      data.maxC[i] = -Infinity;
+    }
+    state.hoverIdx = -1;
+    state.xMin = 0;
+    state.xMax = 10;
+    updateLiveCards();
+    requestDraw();
+  }
+
+  function ingestBatch(rows) {
+    if (!rows || !rows.length) return;
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      // [id, elapsedSec, wallStr, c1..c6, a1..a6]
+      const id = row[0];
+      if (id <= lastSampleId && !isOfflineReport) continue;
+      lastSampleId = id;
+      data.ids.push(id);
+      data.t.push(row[1]);
+      data.wall.push(row[2]);
+      for (let i = 0; i < 6; i++) {
+        const cv = row[3 + i];
+        const av = row[9 + i];
+        data.cells[i].push(cv);
+        data.taps[i].push(av);
+        if (cv < data.minC[i]) data.minC[i] = cv;
+        if (cv > data.maxC[i]) data.maxC[i] = cv;
+      }
+    }
+    updateLiveCards();
+    requestDraw();
+  }
+
+  function updateLiveCards() {
+    const n = data.t.length;
+    $('cCount').textContent = `${n.toLocaleString()} pts`;
+    if (n === 0) {
+      for (let i = 0; i < 6; i++) {
+        $(`cVal${i}`).textContent = state.wantConnection && !state.connected ? 'DISCONN' : '---.---- V';
+        $(`cTap${i}`).textContent = `A${i+1}: ---`;
+        $(`cMin${i}`).textContent = 'Min: ---';
+        $(`cMax${i}`).textContent = 'Max: ---';
+      }
+      $('cPackTotal').textContent = '---.---- V';
+      $('cSpread').textContent = 'Spread: --- mV';
+      $('cElapsed').textContent = '0.0s';
+      return;
+    }
+    const last = n - 1;
+    let cMinNow = Infinity, cMaxNow = -Infinity;
+    let allSaturated = true;
+    for (let i = 0; i < 6; i++) {
+      const cv = data.cells[i][last];
+      const av = data.taps[i][last];
+      if (cv < cMinNow) cMinNow = cv;
+      if (cv > cMaxNow) cMaxNow = cv;
+      $(`cVal${i}`).textContent = cv.toFixed(4) + ' V';
+      $(`cTap${i}`).textContent = `A${i+1}: ${av.toFixed(3)}V`;
+      $(`cMin${i}`).textContent = `Min:${data.minC[i].toFixed(3)}`;
+      $(`cMax${i}`).textContent = `Max:${data.maxC[i].toFixed(3)}`;
+      const expMax = (state.calInfo.slopes[i] * 1022.5) + state.calInfo.offsets[i];
+      if (av < expMax) allSaturated = false;
+    }
+    $('cPackTotal').textContent = data.taps[5][last].toFixed(4) + ' V';
+    $('cSpread').textContent = `ΔV: ${((cMaxNow - cMinNow) * 1000).toFixed(1)} mV`;
+    $('cElapsed').textContent = formatElapsed(data.t[last]);
+
+    if (!isOfflineReport && state.connected && allSaturated) {
+      showAlert('error', 'NOTICE: Pins A1–A6 are all saturated at full scale (ADC=1023), making Cell 2–6 differences 0.0000V. Verify the 3V3 pin is physically wired to AREF!');
+    }
+  }
+
+  function showAlert(type, msg) {
+    const b = $('alertBanner');
+    if (!msg) { b.className = 'alert'; return; }
+    b.className = `alert show ${type}`;
+    $('alertText').textContent = msg;
+  }
+
+  // =========================================================================
+  // HIGH-PERFORMANCE HTML5 CANVAS INTERACTIVE CHART ENGINE
+  // =========================================================================
+  const PAD = { left: 66, right: 18, top: 14, bottom: 30 };
+  let drawQueued = false;
+
+  function requestDraw() {
+    if (!drawQueued) {
+      drawQueued = true;
+      requestAnimationFrame(() => { drawQueued = false; drawChart(); });
+    }
+  }
+
+  function resizeCanvas() {
+    const rect = canvasHost.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    requestDraw();
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  function getActiveArrays() {
+    return state.viewMode === 'cells' ? data.cells : data.taps;
+  }
+
+  function lowerBound(arr, target) {
+    let lo = 0, hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (arr[mid] < target) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
+  function computeNiceStep(range, maxTicks) {
+    if (range <= 0 || !isFinite(range)) return 1;
+    const rough = range / Math.max(2, maxTicks);
+    const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+    const norm = rough / mag;
+    let nice = 1;
+    if (norm <= 1.2) nice = 1;
+    else if (norm <= 2.5) nice = 2;
+    else if (norm <= 5.5) nice = 5;
+    else nice = 10;
+    return nice * mag;
+  }
+
+  function computeTimeStep(range, maxTicks) {
+    const steps = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400];
+    const rough = range / Math.max(2, maxTicks);
+    for (const s of steps) { if (s >= rough) return s; }
+    return computeNiceStep(range, maxTicks);
+  }
+
+  function updateBoundsForLive() {
+    const n = data.t.length;
+    if (n === 0) return;
+    const tFirst = data.t[0];
+    const tLast  = data.t[n - 1];
+    if (state.followLive) {
+      if (state.windowSec > 0) {
+        state.xMax = Math.max(tLast, tFirst + state.windowSec);
+        state.xMin = Math.max(tFirst, state.xMax - state.windowSec);
+      } else {
+        state.xMin = tFirst;
+        state.xMax = Math.max(tLast, tFirst + 1.0);
+      }
+    }
+    if (state.autoY) {
+      const series = getActiveArrays();
+      let iStart = Math.max(0, lowerBound(data.t, state.xMin) - 1);
+      let iEnd   = Math.min(n - 1, lowerBound(data.t, state.xMax) + 1);
+      let lo = Infinity, hi = -Infinity;
+      for (let s = 0; s < 6; s++) {
+        if (!state.visible[s]) continue;
+        const arr = series[s];
+        for (let i = iStart; i <= iEnd; i++) {
+          const v = arr[i];
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+      }
+      if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 4.2; }
+      let span = hi - lo;
+      if (span < 0.02) {
+        const mid = (lo + hi) / 2;
+        lo = mid - 0.02;
+        hi = mid + 0.02;
+      } else {
+        const margin = span * 0.12;
+        lo -= margin;
+        hi += margin;
+      }
+      state.yMin = lo;
+      state.yMax = hi;
+    }
+  }
+
+  function xToPx(x, plotW) { return PAD.left + ((x - state.xMin) / (state.xMax - state.xMin)) * plotW; }
+  function yToPx(y, plotH) { return PAD.top + (1 - (y - state.yMin) / (state.yMax - state.yMin)) * plotH; }
+  function pxToX(px, plotW) { return state.xMin + ((px - PAD.left) / plotW) * (state.xMax - state.xMin); }
+  function pxToY(py, plotH) { return state.yMin + (1 - (py - PAD.top) / plotH) * (state.yMax - state.yMin); }
+
+  function drawChart() {
+    const rect = canvasHost.getBoundingClientRect();
+    const W = rect.width;
+    const H = rect.height;
+    if (W < 20 || H < 20) return;
+
+    updateBoundsForLive();
+
+    const plotW = Math.max(10, W - PAD.left - PAD.right);
+    const plotH = Math.max(10, H - PAD.top - PAD.bottom);
+    const cs = getComputedStyle(document.body);
+    const bgCol = cs.getPropertyValue('--canvas-bg').trim();
+    const gridCol = cs.getPropertyValue('--grid').trim();
+    const gridStrong = cs.getPropertyValue('--grid-strong').trim();
+    const textMuted = cs.getPropertyValue('--muted').trim();
+    const accentCol = cs.getPropertyValue('--accent').trim();
+
+    ctx.fillStyle = bgCol;
+    ctx.fillRect(0, 0, W, H);
+
+    // --- Grid & Axes ---
+    const yStep = computeNiceStep(state.yMax - state.yMin, Math.floor(plotH / 42));
+    const yStart = Math.ceil(state.yMin / yStep) * yStep;
+    ctx.font = '11px Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+
+    for (let y = yStart; y <= state.yMax + yStep * 0.001; y += yStep) {
+      const py = yToPx(y, plotH);
+      if (py < PAD.top - 1 || py > PAD.top + plotH + 1) continue;
+      ctx.strokeStyle = Math.abs(y) < 1e-6 ? gridStrong : gridCol;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(PAD.left, py);
+      ctx.lineTo(PAD.left + plotW, py);
+      ctx.stroke();
+
+      ctx.fillStyle = textMuted;
+      const dec = yStep < 0.01 ? 4 : (yStep < 0.1 ? 3 : 2);
+      ctx.fillText(y.toFixed(dec) + 'V', PAD.left - 7, py);
+    }
+
+    const xStep = computeTimeStep(state.xMax - state.xMin, Math.floor(plotW / 85));
+    const xStart = Math.ceil(state.xMin / xStep) * xStep;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+
+    for (let x = xStart; x <= state.xMax + xStep * 0.001; x += xStep) {
+      const px = xToPx(x, plotW);
+      if (px < PAD.left - 1 || px > PAD.left + plotW + 1) continue;
+      ctx.strokeStyle = gridCol;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px, PAD.top);
+      ctx.lineTo(px, PAD.top + plotH);
+      ctx.stroke();
+
+      ctx.fillStyle = textMuted;
+      ctx.fillText(formatElapsed(x), px, PAD.top + plotH + 6);
+    }
+
+    // Plot Border
+    ctx.strokeStyle = gridStrong;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(PAD.left, PAD.top, plotW, plotH);
+
+    // --- Plot Traces (With Min-Max Pixel-Column Decimation for 100k+ Overnight Points) ---
+    const n = data.t.length;
+    if (n === 0) {
+      ctx.fillStyle = textMuted;
+      ctx.font = '14px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isOfflineReport ? 'No data in report.' : 'Connect Arduino Nano (or Open CSV) to begin live graphing...', PAD.left + plotW / 2, PAD.top + plotH / 2);
+      tooltip.style.display = 'none';
+      return;
+    }
+
+    const series = getActiveArrays();
+    const pal = palette();
+    const iStart = Math.max(0, lowerBound(data.t, state.xMin) - 1);
+    const iEnd   = Math.min(n - 1, lowerBound(data.t, state.xMax) + 1);
+    const visiblePts = Math.max(0, iEnd - iStart + 1);
+    const useDecimation = visiblePts > plotW * 2.5;
+    const highlightIdx = state.spotlightIdx >= 0 ? state.spotlightIdx : state.closestSeries;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(PAD.left, PAD.top, plotW, plotH);
+    ctx.clip();
+
+    // Draw order: non-highlighted first, highlighted last on top
+    const drawOrder = [0, 1, 2, 3, 4, 5].sort((a, b) => (a === highlightIdx ? 1 : (b === highlightIdx ? -1 : 0)));
+
+    for (const s of drawOrder) {
+      if (!state.visible[s]) continue;
+      const arr = series[s];
+      const isHighlighted = (s === highlightIdx);
+      const isDimmed = (state.spotlightIdx >= 0 && state.spotlightIdx !== s);
+
+      ctx.strokeStyle = pal[s];
+      ctx.globalAlpha = isDimmed ? 0.16 : 1.0;
+      ctx.lineWidth = isHighlighted ? 2.8 : 1.7;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+
+      if (!useDecimation) {
+        let first = true;
+        for (let i = iStart; i <= iEnd; i++) {
+          const px = xToPx(data.t[i], plotW);
+          const py = yToPx(arr[i], plotH);
+          if (first) { ctx.moveTo(px, py); first = false; } else { ctx.lineTo(px, py); }
+        }
+      } else {
+        // Min-Max pixel-bucket decimation preserves EVERY single sharp spike!
+        let lastPxBucket = -999999;
+        let bMin = Infinity, bMax = -Infinity, bFirst = 0, bLast = 0, bX = 0;
+        let started = false;
+        const flushBucket = () => {
+          if (!isFinite(bMin)) return;
+          const yF = yToPx(bFirst, plotH);
+          const yMin = yToPx(bMax, plotH); // top pixel (higher voltage)
+          const yMax = yToPx(bMin, plotH); // bottom pixel (lower voltage)
+          const yL = yToPx(bLast, plotH);
+          if (!started) { ctx.moveTo(bX, yF); started = true; } else { ctx.lineTo(bX, yF); }
+          if (Math.abs(yMax - yMin) > 0.5) {
+            ctx.lineTo(bX, yMin);
+            ctx.lineTo(bX, yMax);
+          }
+          ctx.lineTo(bX, yL);
+        };
+
+        for (let i = iStart; i <= iEnd; i++) {
+          const px = Math.floor(xToPx(data.t[i], plotW));
+          const v = arr[i];
+          if (px !== lastPxBucket) {
+            flushBucket();
+            lastPxBucket = px;
+            bX = px + 0.5;
+            bFirst = bLast = bMin = bMax = v;
+          } else {
+            if (v < bMin) bMin = v;
+            if (v > bMax) bMax = v;
+            bLast = v;
+          }
+        }
+        flushBucket();
+      }
+      ctx.stroke();
+
+      // Show individual point dots when zoomed in tightly (< 80 visible points)
+      if (!useDecimation && visiblePts <= 80 && !isDimmed) {
+        ctx.fillStyle = pal[s];
+        for (let i = iStart; i <= iEnd; i++) {
+          const px = xToPx(data.t[i], plotW);
+          const py = yToPx(arr[i], plotH);
+          ctx.beginPath();
+          ctx.arc(px, py, isHighlighted ? 3.2 : 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.globalAlpha = 1.0;
+
+    // --- Box-Zoom Selection Overlay ---
+    if (state.isBoxZooming) {
+      const bx = Math.min(state.dragStartX, state.dragCurrX);
+      const by = Math.min(state.dragStartY, state.dragCurrY);
+      const bw = Math.abs(state.dragCurrX - state.dragStartX);
+      const bh = Math.abs(state.dragCurrY - state.dragStartY);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.strokeStyle = accentCol;
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
+    }
+
+    // --- Hover Crosshair & Snapped Dots ---
+    if (state.hoverIdx >= 0 && state.hoverIdx < n && !state.isDragging && !state.isBoxZooming) {
+      const idx = state.hoverIdx;
+      const hx = xToPx(data.t[idx], plotW);
+      if (hx >= PAD.left && hx <= PAD.left + plotW) {
+        ctx.strokeStyle = accentCol;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(hx, PAD.top);
+        ctx.lineTo(hx, PAD.top + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        for (let s = 0; s < 6; s++) {
+          if (!state.visible[s]) continue;
+          const hy = yToPx(series[s][idx], plotH);
+          const isClosest = (s === state.closestSeries);
+          ctx.fillStyle = pal[s];
+          ctx.beginPath();
+          ctx.arc(hx, hy, isClosest ? 5.5 : 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = bgCol;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+    }
+
+    ctx.restore();
+    updateTooltip(W, H, plotW, plotH);
+  }
+
+  function updateTooltip(W, H, plotW, plotH) {
+    const idx = state.hoverIdx;
+    if (idx < 0 || idx >= data.t.length || state.isDragging || state.isBoxZooming) {
+      tooltip.style.display = 'none';
+      return;
+    }
+    const pal = palette();
+    const series = getActiveArrays();
+    const prefix = state.viewMode === 'cells' ? 'Cell' : 'Pin A';
+    let cMin = Infinity, cMax = -Infinity;
+    let rowsHtml = '';
+    for (let s = 0; s < 6; s++) {
+      const cv = data.cells[s][idx];
+      if (cv < cMin) cMin = cv;
+      if (cv > cMax) cMax = cv;
+      if (!state.visible[s]) continue;
+      const v = series[s][idx];
+      const cls = (s === state.closestSeries) ? 'tt-row closest' : 'tt-row';
+      const star = (s === state.closestSeries) ? ' &#9664;' : '';
+      rowsHtml += `
+        <div class="${cls}">
+          <span class="tt-left"><span class="dot" style="background:${pal[s]}"></span>${prefix} ${s+1}</span>
+          <span>${v.toFixed(4)} V${star}</span>
+        </div>`;
+    }
+    const wallShort = (data.wall[idx] || '').split(' ').pop() || '';
+    tooltip.innerHTML = `
+      <div class="tt-time">
+        <span>t = ${formatElapsed(data.t[idx], true)}</span>
+        <span class="tt-wall">${wallShort}</span>
+      </div>
+      ${rowsHtml}
+      <div class="tt-foot">
+        <span>Pack: ${data.taps[5][idx].toFixed(3)}V</span>
+        <span>ΔV: ${((cMax - cMin) * 1000).toFixed(1)} mV</span>
+      </div>`;
+    tooltip.style.display = 'block';
+
+    const hx = xToPx(data.t[idx], plotW);
+    const tw = tooltip.offsetWidth || 220;
+    const th = tooltip.offsetHeight || 190;
+    let left = hx + 14;
+    if (left + tw > W - 10) left = hx - tw - 14;
+    let top = Math.max(10, Math.min(H - th - 10, state.mouseY - th / 2));
+    tooltip.style.left = Math.max(8, left) + 'px';
+    tooltip.style.top = top + 'px';
+  }
+
+  // --- Mouse Interactions (Zoom, Pan, Box-Zoom, Precision Hover) ---
+  function setFollowLive(on) {
+    state.followLive = on;
+    $('btnFollowLive').classList.toggle('active-pill', on);
+  }
+
+  function setAutoY(on) {
+    state.autoY = on;
+    $('chkAutoY').checked = on;
+  }
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (data.t.length < 2) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const plotW = Math.max(10, rect.width - PAD.left - PAD.right);
+    const plotH = Math.max(10, rect.height - PAD.top - PAD.bottom);
+    const factor = e.deltaY < 0 ? 0.80 : 1.25;
+
+    // Zoom Y if Shift held OR cursor is over the left Y-axis gutter
+    if (e.shiftKey || mx < PAD.left) {
+      setAutoY(false);
+      const yAtCursor = pxToY(my, plotH);
+      const newYMin = yAtCursor - (yAtCursor - state.yMin) * factor;
+      const newYMax = yAtCursor + (state.yMax - yAtCursor) * factor;
+      if (newYMax - newYMin > 0.002 && newYMax - newYMin < 1000) {
+        state.yMin = newYMin;
+        state.yMax = newYMax;
+      }
+    } else {
+      setFollowLive(false);
+      const xAtCursor = pxToX(mx, plotW);
+      const newXMin = xAtCursor - (xAtCursor - state.xMin) * factor;
+      const newXMax = xAtCursor + (state.xMax - xAtCursor) * factor;
+      if (newXMax - newXMin > 0.05) {
+        state.xMin = newXMin;
+        state.xMax = newXMax;
+      }
+    }
+    requestDraw();
+  }, { passive: false });
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || data.t.length < 2) return;
+    const rect = canvas.getBoundingClientRect();
+    state.dragStartX = e.clientX - rect.left;
+    state.dragStartY = e.clientY - rect.top;
+    state.dragCurrX = state.dragStartX;
+    state.dragCurrY = state.dragStartY;
+    state.dragXMin = state.xMin;
+    state.dragXMax = state.xMax;
+    state.dragYMin = state.yMin;
+    state.dragYMax = state.yMax;
+
+    if (e.shiftKey || state.boxZoomMode) {
+      state.isBoxZooming = true;
+    } else {
+      state.isDragging = true;
+      canvas.style.cursor = 'grabbing';
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const plotW = Math.max(10, rect.width - PAD.left - PAD.right);
+    const plotH = Math.max(10, rect.height - PAD.top - PAD.bottom);
+    state.mouseX = mx;
+    state.mouseY = my;
+
+    if (state.isBoxZooming) {
+      state.dragCurrX = Math.max(PAD.left, Math.min(PAD.left + plotW, mx));
+      state.dragCurrY = Math.max(PAD.top, Math.min(PAD.top + plotH, my));
+      requestDraw();
+      return;
+    }
+
+    if (state.isDragging) {
+      setFollowLive(false);
+      const dxPx = mx - state.dragStartX;
+      const dyPx = my - state.dragStartY;
+      const xSpan = state.dragXMax - state.dragXMin;
+      const dxVal = (dxPx / plotW) * xSpan;
+      state.xMin = state.dragXMin - dxVal;
+      state.xMax = state.dragXMax - dxVal;
+      if (!state.autoY) {
+        const ySpan = state.dragYMax - state.dragYMin;
+        const dyVal = (dyPx / plotH) * ySpan;
+        state.yMin = state.dragYMin + dyVal;
+        state.yMax = state.dragYMax + dyVal;
+      }
+      requestDraw();
+      return;
+    }
+
+    // Hover snapping to nearest sample & closest vertical trace
+    if (mx >= PAD.left && mx <= PAD.left + plotW && my >= PAD.top && my <= PAD.top + plotH && data.t.length > 0) {
+      state.touchPinned = false;
+      inspectAtPoint(mx, my, plotW, plotH);
+      requestDraw();
+    } else if (state.hoverIdx !== -1 && !state.touchPinned) {
+      state.hoverIdx = -1;
+      state.closestSeries = -1;
+      requestDraw();
+    }
+  });
+
+  function inspectAtPoint(mx, my, plotW, plotH) {
+    if (data.t.length === 0) return;
+    const cx = Math.max(PAD.left, Math.min(PAD.left + plotW, mx));
+    const cy = Math.max(PAD.top, Math.min(PAD.top + plotH, my));
+    state.mouseX = cx;
+    state.mouseY = cy;
+    const targetT = pxToX(cx, plotW);
+    let idx = lowerBound(data.t, targetT);
+    if (idx >= data.t.length) idx = data.t.length - 1;
+    else if (idx > 0 && Math.abs(data.t[idx - 1] - targetT) < Math.abs(data.t[idx] - targetT)) idx = idx - 1;
+    state.hoverIdx = idx;
+
+    const series = getActiveArrays();
+    let bestS = -1, bestDist = Infinity;
+    for (let s = 0; s < 6; s++) {
+      if (!state.visible[s]) continue;
+      const py = yToPx(series[s][idx], plotH);
+      const dist = Math.abs(py - cy);
+      if (dist < bestDist) { bestDist = dist; bestS = s; }
+    }
+    state.closestSeries = bestS;
+  }
+
+  function finishBoxZoom(rect) {
+    const plotW = Math.max(10, rect.width - PAD.left - PAD.right);
+    const plotH = Math.max(10, rect.height - PAD.top - PAD.bottom);
+    const x1 = Math.min(state.dragStartX, state.dragCurrX);
+    const x2 = Math.max(state.dragStartX, state.dragCurrX);
+    const y1 = Math.min(state.dragStartY, state.dragCurrY);
+    const y2 = Math.max(state.dragStartY, state.dragCurrY);
+    if ((x2 - x1) > 10 && (y2 - y1) > 10) {
+      setFollowLive(false);
+      setAutoY(false);
+      const nxMin = pxToX(x1, plotW);
+      const nxMax = pxToX(x2, plotW);
+      const nyMax = pxToY(y1, plotH);
+      const nyMin = pxToY(y2, plotH);
+      if (nxMax > nxMin && nyMax > nyMin) {
+        state.xMin = nxMin; state.xMax = nxMax;
+        state.yMin = nyMin; state.yMax = nyMax;
+      }
+    }
+    if (state.boxZoomMode) {
+      state.boxZoomMode = false;
+      $('btnBoxZoom').classList.remove('active-pill');
+    }
+  }
+
+  window.addEventListener('mouseup', () => {
+    if (state.isBoxZooming) {
+      state.isBoxZooming = false;
+      finishBoxZoom(canvas.getBoundingClientRect());
+      requestDraw();
+    }
+    if (state.isDragging) {
+      state.isDragging = false;
+      canvas.style.cursor = 'crosshair';
+      requestDraw();
+    }
+  });
+
+  // --- Full Multi-Touch Support (1-Finger Pan/Tap/Scrub/Box-Zoom, 2-Finger Pinch-Zoom X/Y, Double-Tap Reset) ---
+  let touchCtx = {
+    mode: 'none', // 'pan' | 'scrub' | 'box' | 'pinch'
+    moved: false,
+    startTime: 0,
+    lastTapTime: 0,
+    startMidX: 0, startMidY: 0,
+    startDistX: 0, startDistY: 0, startDist: 0,
+    startXMin: 0, startXMax: 0,
+    startYMin: 0, startYMax: 0
+  };
+
+  function getTouchPt(touch, rect) {
+    return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+  }
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (data.t.length === 0) return;
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const plotW = Math.max(10, rect.width - PAD.left - PAD.right);
+    const plotH = Math.max(10, rect.height - PAD.top - PAD.bottom);
+
+    if (e.touches.length === 1) {
+      const p = getTouchPt(e.touches[0], rect);
+      touchCtx.moved = false;
+      touchCtx.startTime = performance.now();
+      state.dragStartX = p.x;
+      state.dragStartY = p.y;
+      state.dragCurrX = p.x;
+      state.dragCurrY = p.y;
+      state.dragXMin = state.xMin;
+      state.dragXMax = state.xMax;
+      state.dragYMin = state.yMin;
+      state.dragYMax = state.yMax;
+
+      if (state.boxZoomMode) {
+        touchCtx.mode = 'box';
+        state.isBoxZooming = true;
+        state.isDragging = false;
+      } else if (state.touchScrubMode) {
+        touchCtx.mode = 'scrub';
+        state.isDragging = false;
+        state.touchPinned = true;
+        inspectAtPoint(p.x, p.y, plotW, plotH);
+      } else {
+        touchCtx.mode = 'pan';
+        state.isDragging = false; // Becomes true once finger moves > 6px so clean taps work
+      }
+      requestDraw();
+    } else if (e.touches.length >= 2) {
+      const p1 = getTouchPt(e.touches[0], rect);
+      const p2 = getTouchPt(e.touches[1], rect);
+      touchCtx.mode = 'pinch';
+      touchCtx.moved = true;
+      state.isDragging = false;
+      state.isBoxZooming = false;
+      state.touchPinned = false;
+      state.hoverIdx = -1;
+
+      touchCtx.startMidX = (p1.x + p2.x) / 2;
+      touchCtx.startMidY = (p1.y + p2.y) / 2;
+      touchCtx.startDistX = Math.abs(p2.x - p1.x);
+      touchCtx.startDistY = Math.abs(p2.y - p1.y);
+      touchCtx.startDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      touchCtx.startXMin = state.xMin;
+      touchCtx.startXMax = state.xMax;
+      touchCtx.startYMin = state.yMin;
+      touchCtx.startYMax = state.yMax;
+      requestDraw();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    if (data.t.length === 0) return;
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const plotW = Math.max(10, rect.width - PAD.left - PAD.right);
+    const plotH = Math.max(10, rect.height - PAD.top - PAD.bottom);
+
+    if (e.touches.length === 1) {
+      const p = getTouchPt(e.touches[0], rect);
+      const dist = Math.hypot(p.x - state.dragStartX, p.y - state.dragStartY);
+      if (dist > 6) touchCtx.moved = true;
+
+      if (touchCtx.mode === 'box') {
+        state.dragCurrX = Math.max(PAD.left, Math.min(PAD.left + plotW, p.x));
+        state.dragCurrY = Math.max(PAD.top, Math.min(PAD.top + plotH, p.y));
+        requestDraw();
+      } else if (touchCtx.mode === 'scrub') {
+        state.touchPinned = true;
+        inspectAtPoint(p.x, p.y, plotW, plotH);
+        requestDraw();
+      } else if (touchCtx.mode === 'pan' && touchCtx.moved && data.t.length >= 2) {
+        state.isDragging = true;
+        state.touchPinned = false;
+        state.hoverIdx = -1;
+        setFollowLive(false);
+        const dxPx = p.x - state.dragStartX;
+        const dyPx = p.y - state.dragStartY;
+        const xSpan = state.dragXMax - state.dragXMin;
+        state.xMin = state.dragXMin - (dxPx / plotW) * xSpan;
+        state.xMax = state.dragXMax - (dxPx / plotW) * xSpan;
+        if (!state.autoY) {
+          const ySpan = state.dragYMax - state.dragYMin;
+          state.yMin = state.dragYMin + (dyPx / plotH) * ySpan;
+          state.yMax = state.dragYMax + (dyPx / plotH) * ySpan;
+        }
+        requestDraw();
+      }
+    } else if (e.touches.length >= 2 && touchCtx.mode === 'pinch' && data.t.length >= 2) {
+      const p1 = getTouchPt(e.touches[0], rect);
+      const p2 = getTouchPt(e.touches[1], rect);
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
+      const distX = Math.abs(p2.x - p1.x);
+      const distY = Math.abs(p2.y - p1.y);
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+
+      setFollowLive(false);
+
+      // Anchor data coordinates at the initial pinch midpoint
+      const origXSpan = touchCtx.startXMax - touchCtx.startXMin;
+      const origYSpan = touchCtx.startYMax - touchCtx.startYMin;
+      const anchorX = touchCtx.startXMin + ((touchCtx.startMidX - PAD.left) / plotW) * origXSpan;
+      const anchorY = touchCtx.startYMin + (1 - (touchCtx.startMidY - PAD.top) / plotH) * origYSpan;
+
+      // Determine horizontal vs vertical pinch components smoothly
+      const doXZoom = touchCtx.startDistX > 24 || touchCtx.startDistX >= touchCtx.startDistY * 0.6;
+      const doYZoom = touchCtx.startDistY > 28 && touchCtx.startDistY > touchCtx.startDistX * 0.75;
+
+      let scaleX = 1.0;
+      if (doXZoom) {
+        const refStart = touchCtx.startDistX > 24 ? touchCtx.startDistX : Math.max(20, touchCtx.startDist);
+        const refNow   = touchCtx.startDistX > 24 ? Math.max(10, distX) : Math.max(10, dist);
+        scaleX = refStart / refNow;
+      }
+      const newXSpan = Math.max(0.05, origXSpan * scaleX);
+      const newMidFracX = (midX - PAD.left) / plotW;
+      state.xMin = anchorX - newMidFracX * newXSpan;
+      state.xMax = state.xMin + newXSpan;
+
+      if (doYZoom) {
+        setAutoY(false);
+        const scaleY = touchCtx.startDistY / Math.max(10, distY);
+        const newYSpan = Math.max(0.002, Math.min(1000, origYSpan * scaleY));
+        const newMidFracY = 1 - ((midY - PAD.top) / plotH);
+        state.yMin = anchorY - newMidFracY * newYSpan;
+        state.yMax = state.yMin + newYSpan;
+      } else if (!state.autoY) {
+        const dyPx = midY - touchCtx.startMidY;
+        state.yMin = touchCtx.startYMin + (dyPx / plotH) * origYSpan;
+        state.yMax = touchCtx.startYMax + (dyPx / plotH) * origYSpan;
+      }
+      requestDraw();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const plotW = Math.max(10, rect.width - PAD.left - PAD.right);
+    const plotH = Math.max(10, rect.height - PAD.top - PAD.bottom);
+
+    if (touchCtx.mode === 'box' && e.touches.length === 0) {
+      state.isBoxZooming = false;
+      finishBoxZoom(rect);
+      touchCtx.mode = 'none';
+      requestDraw();
+      return;
+    }
+
+    if (touchCtx.mode === 'pan' && !touchCtx.moved && e.touches.length === 0) {
+      const now = performance.now();
+      if (now - touchCtx.lastTapTime < 320) {
+        // Double-tap -> reset zoom & return to follow live
+        touchCtx.lastTapTime = 0;
+        state.touchPinned = false;
+        state.hoverIdx = -1;
+        resetZoom();
+      } else {
+        // Single-tap -> pin crosshair & inspect exact point!
+        touchCtx.lastTapTime = now;
+        if (state.dragStartX >= PAD.left && state.dragStartX <= PAD.left + plotW &&
+            state.dragStartY >= PAD.top && state.dragStartY <= PAD.top + plotH) {
+          state.touchPinned = true;
+          inspectAtPoint(state.dragStartX, state.dragStartY, plotW, plotH);
+        } else {
+          state.touchPinned = false;
+          state.hoverIdx = -1;
+        }
+        requestDraw();
+      }
+    }
+
+    if (e.touches.length === 0) {
+      state.isDragging = false;
+      touchCtx.mode = 'none';
+      requestDraw();
+    } else if (e.touches.length === 1 && touchCtx.mode === 'pinch') {
+      // Seamlessly transition remaining finger to pan without jumping
+      const p = getTouchPt(e.touches[0], rect);
+      touchCtx.mode = 'pan';
+      touchCtx.moved = true;
+      state.dragStartX = p.x;
+      state.dragStartY = p.y;
+      state.dragXMin = state.xMin;
+      state.dragXMax = state.xMax;
+      state.dragYMin = state.yMin;
+      state.dragYMax = state.yMax;
+    }
+  });
+
+  canvas.addEventListener('touchcancel', () => {
+    state.isDragging = false;
+    state.isBoxZooming = false;
+    touchCtx.mode = 'none';
+    requestDraw();
+  });
+
+  canvas.addEventListener('dblclick', () => {
+    state.touchPinned = false;
+    resetZoom();
+  });
+
+  function resetZoom() {
+    state.touchPinned = false;
+    state.hoverIdx = -1;
+    setAutoY(true);
+    if (isOfflineReport) {
+      state.windowSec = 0;
+      if (data.t.length > 0) {
+        state.xMin = data.t[0];
+        state.xMax = Math.max(data.t[data.t.length - 1], data.t[0] + 1);
+      }
+    } else {
+      setFollowLive(true);
+    }
+    requestDraw();
+  }
+
+  // --- Toolbar Wiring ---
+  $('btnModeCells').addEventListener('click', () => {
+    state.viewMode = 'cells';
+    $('btnModeCells').classList.add('active-pill');
+    $('btnModeTaps').classList.remove('active-pill');
+    setAutoY(true);
+    requestDraw();
+  });
+  $('btnModeTaps').addEventListener('click', () => {
+    state.viewMode = 'taps';
+    $('btnModeTaps').classList.add('active-pill');
+    $('btnModeCells').classList.remove('active-pill');
+    setAutoY(true);
+    requestDraw();
+  });
+  document.querySelectorAll('.win-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.win-btn').forEach(b => b.classList.remove('active-pill'));
+      btn.classList.add('active-pill');
+      state.windowSec = Number(btn.dataset.win);
+      if (isOfflineReport && data.t.length > 0) {
+        const tLast = data.t[data.t.length - 1];
+        const tFirst = data.t[0];
+        if (state.windowSec === 0) { state.xMin = tFirst; state.xMax = tLast; }
+        else { state.xMax = tLast; state.xMin = Math.max(tFirst, tLast - state.windowSec); }
+      } else {
+        setFollowLive(true);
+      }
+      requestDraw();
+    });
+  });
+  $('btnTouchScrub').addEventListener('click', () => {
+    state.touchScrubMode = !state.touchScrubMode;
+    $('btnTouchScrub').classList.toggle('active-pill', state.touchScrubMode);
+    if (state.touchScrubMode && state.boxZoomMode) {
+      state.boxZoomMode = false;
+      $('btnBoxZoom').classList.remove('active-pill');
+    }
+  });
+  $('btnBoxZoom').addEventListener('click', () => {
+    state.boxZoomMode = !state.boxZoomMode;
+    $('btnBoxZoom').classList.toggle('active-pill', state.boxZoomMode);
+    if (state.boxZoomMode && state.touchScrubMode) {
+      state.touchScrubMode = false;
+      $('btnTouchScrub').classList.remove('active-pill');
+    }
+  });
+  $('chkAutoY').addEventListener('change', (e) => {
+    state.autoY = e.target.checked;
+    requestDraw();
+  });
+  $('btnFollowLive').addEventListener('click', () => {
+    setFollowLive(!state.followLive);
+    requestDraw();
+  });
+  $('btnResetZoom').addEventListener('click', resetZoom);
+
+  $('btnTheme').addEventListener('click', () => {
+    state.lightTheme = !state.lightTheme;
+    document.body.classList.toggle('light', state.lightTheme);
+    $('btnTheme').textContent = state.lightTheme ? 'Dark Mode' : 'Light Mode';
+    buildCards();
+    updateLiveCards();
+    requestDraw();
+  });
+
+  // =========================================================================
+  // OFFLINE REPORT MODE VS LIVE BACKEND MODE
+  // =========================================================================
+  if (isOfflineReport) {
+    const emb = window.__EMBEDDED_DATA__;
+    document.title = `Battery Cell Report — ${emb.title || 'Recorded Session'}`;
+    ingestBatch(emb.rows || []);
+    if (data.t.length > 0) {
+      state.xMin = data.t[0];
+      state.xMax = Math.max(data.t[data.t.length - 1], data.t[0] + 1);
+    }
+    $('statusDot').className = 'status-dot live';
+    $('lblStatus').textContent = `Offline Interactive Report: ${emb.title || ''} (${data.t.length.toLocaleString()} samples)`;
+    $('lblRightMeta').textContent = `Duration: ${data.t.length ? formatElapsed(data.t[data.t.length - 1] - data.t[0]) : '0s'}`;
+    resizeCanvas();
+    return;
+  }
+
+  // --- Live Backend API Helpers ---
+  async function api(path, body = null) {
+    const opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method: 'GET' };
+    const r = await fetch(path, opts);
+    return await r.json();
+  }
+
+  async function refreshPorts() {
+    try {
+      const res = await api('/api/ports');
+      const sel = $('selPort');
+      const prev = sel.value;
+      sel.innerHTML = '';
+      (res.ports || []).forEach(p => {
+        const o = document.createElement('option');
+        o.value = p.port;
+        o.textContent = p.display;
+        sel.appendChild(o);
+      });
+      if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+      else if (sel.options.length > 0) sel.selectedIndex = sel.options.length - 1;
+
+      if (sel.options.length === 0) {
+        if (res.usbProblem === 'USB_ERROR_43') {
+          showAlert('error', 'USB ERROR (Code 43 - Device Descriptor Request Failed): Check for a short on 3V3/5V, unplug the Nano completely, and plug it back in.');
+        } else if (res.usbProblem === 'MISSING_DRIVER') {
+          showAlert('error', 'DRIVER NEEDED: Unrecognized Arduino Nano USB-Serial device detected. Connect to the internet and run Windows Update (Optional Updates) to install CH340/FTDI automatically.');
+        } else {
+          showAlert('info', 'No COM ports found. Plug in your Arduino Nano via USB. Windows 10/11 automatically downloads the driver via Windows Update when online.');
+        }
+      } else {
+        showAlert('', '');
+      }
+    } catch {}
+  }
+
+  $('btnRefreshPorts').addEventListener('click', refreshPorts);
+
+  $('btnConnect').addEventListener('click', async () => {
+    if (state.connected || state.wantConnection) {
+      if (state.logging) {
+        alert('Please stop logging before disconnecting.');
+        return;
+      }
+      await api('/api/disconnect', {});
+      showAlert('', '');
+    } else {
+      const port = $('selPort').value;
+      if (!port) { await refreshPorts(); return; }
+      const intervalMs = Number($('selInterval').value);
+      const res = await api('/api/connect', { port, intervalMs });
+      if (!res.ok) {
+        showAlert('error', res.error || `Failed to open ${port}. Close Arduino IDE Serial Monitor if open.`);
+      } else {
+        showAlert('', '');
+      }
+    }
+  });
+
+  $('selInterval').addEventListener('change', async () => {
+    const ms = Number($('selInterval').value);
+    if (state.connected) {
+      await api('/api/interval', { intervalMs: ms });
+    }
+  });
+
+  $('btnBrowseCsv').addEventListener('click', async () => {
+    const res = await api('/api/browse-save', { currentPath: $('txtCsvPath').value });
+    if (res.path) $('txtCsvPath').value = res.path;
+  });
+
+  $('btnStartStop').addEventListener('click', async () => {
+    if (!state.logging) {
+      const csvPath = $('txtCsvPath').value.trim();
+      const port = $('selPort').value;
+      const intervalMs = Number($('selInterval').value);
+      const resetTimer = $('chkResetOnStart').checked;
+      if (resetTimer) {
+        clearDataStore();
+        lastSampleId = -1;
+      }
+      const res = await api('/api/log-start', { csvPath, port, intervalMs, resetTimer });
+      if (!res.ok) {
+        showAlert('error', res.error || 'Could not start logging.');
+      } else {
+        if (res.csvPath) $('txtCsvPath').value = res.csvPath;
+        showAlert('', '');
+      }
+    } else {
+      await api('/api/log-stop', {});
+    }
+  });
+
+  $('btnClearGraph').addEventListener('click', async () => {
+    await api('/api/clear', {});
+    clearDataStore();
+    lastSampleId = -1;
+    setFollowLive(true);
+    setAutoY(true);
+  });
+
+  $('btnOpenCsv').addEventListener('click', async () => {
+    if (state.logging) {
+      alert('Stop active logging before loading an existing CSV file into the viewer.');
+      return;
+    }
+    const res = await api('/api/open-csv', {});
+    if (res.ok && res.rows) {
+      clearDataStore();
+      lastSampleId = res.lastId ?? (res.rows.length - 1);
+      ingestBatch(res.rows);
+      setFollowLive(false);
+      setAutoY(true);
+      if (data.t.length > 0) {
+        state.xMin = data.t[0];
+        state.xMax = Math.max(data.t[data.t.length - 1], data.t[0] + 1);
+      }
+      showAlert('info', `Loaded CSV: ${res.fileName} (${res.rows.length.toLocaleString()} samples). Zoom, drag, and hover to inspect.`);
+      requestDraw();
+    } else if (res.error) {
+      showAlert('error', res.error);
+    }
+  });
+
+  $('btnExportHtml').addEventListener('click', async () => {
+    if (data.t.length < 2) {
+      alert('Record or open at least 2 samples before exporting an interactive chart.');
+      return;
+    }
+    const res = await api('/api/export-html', { currentPath: $('txtCsvPath').value });
+    if (res.ok) {
+      showAlert('info', `Saved standalone interactive chart: ${res.path} (Double-click anytime to view in any browser!)`);
+    } else if (res.error) {
+      showAlert('error', res.error);
+    }
+  });
+
+  // --- Calibration Wizard Logic ---
+  let calPollHandle = null;
+  function buildCalRows() {
+    const tb = $('calTableBody');
+    tb.innerHTML = '';
+    for (let i = 0; i < 6; i++) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>A${i+1} (Tap ${i+1})</td>
+        <td id="calSt${i}">Default (0-3.3V)</td>
+        <td id="calM${i}">0.0032258</td>
+        <td id="calB${i}">0.00000</td>
+        <td id="calAdc${i}">---</td>
+        <td id="calV${i}">---</td>`;
+      tb.appendChild(tr);
+    }
+  }
+  buildCalRows();
+
+  async function refreshCalModal() {
+    if (!$('calModal').classList.contains('open')) return;
+    const res = await api('/api/cal-status');
+    if (!res.ok) {
+      $('lblCalSlot').textContent = 'DISCONNECTED from Arduino!';
+      return;
+    }
+    const ci = res.calInfo;
+    const slotStr = ci.slot >= 0 ? `Slot ${ci.slot} of 15` : 'None (Factory Default 0-3.3V)';
+    $('lblCalSlot').textContent = `Circular EEPROM: ${slotStr}   |   Total EEPROM Writes (Seq): ${ci.seq}`;
+    for (let i = 0; i < 6; i++) {
+      const isCal = ((ci.mask & (1 << i)) !== 0);
+      $(`calSt${i}`).textContent = isCal ? 'Calibrated' : 'Default (0-3.3V)';
+      $(`calM${i}`).textContent = Number(ci.slopes[i]).toFixed(7);
+      $(`calB${i}`).textContent = Number(ci.offsets[i]).toFixed(5);
+      if (res.rawAdc && res.rawAdc.length === 6) {
+        $(`calAdc${i}`).textContent = Number(res.rawAdc[i]).toFixed(2);
+        $(`calV${i}`).textContent = Number(res.rawVolts[i]).toFixed(4) + ' V';
+      }
+    }
+  }
+
+  $('btnCalWizard').addEventListener('click', async () => {
+    if (!state.connected) {
+      const port = $('selPort').value;
+      if (!port) { alert('Please select an Arduino COM port first.'); return; }
+      const c = await api('/api/connect', { port, intervalMs: Number($('selInterval').value) });
+      if (!c.ok) { alert(c.error || 'Could not connect.'); return; }
+      await new Promise(r => setTimeout(r, 1600));
+    }
+    await api('/api/cal-enter', {});
+    $('btnCalStep2').disabled = true;
+    $('lblCalMsg').style.color = 'var(--muted)';
+    $('lblCalMsg').textContent = 'Step 1: Apply your first known voltage, enter it above, and click "1. Capture Point 1".';
+    $('calModal').classList.add('open');
+    await refreshCalModal();
+    calPollHandle = setInterval(refreshCalModal, 900);
+  });
+
+  async function closeCalWizard() {
+    if (calPollHandle) { clearInterval(calPollHandle); calPollHandle = null; }
+    $('calModal').classList.remove('open');
+    await api('/api/cal-exit', {});
+  }
+  $('btnCloseCal').addEventListener('click', closeCalWizard);
+  $('btnCalDone').addEventListener('click', closeCalWizard);
+  $('btnCalRefresh').addEventListener('click', refreshCalModal);
+  $('selCalTarget').addEventListener('change', () => {
+    $('btnCalStep2').disabled = true;
+    $('lblCalMsg').textContent = 'Target changed. Please capture Point 1 first.';
+  });
+
+  $('btnCalStep1').addEventListener('click', async () => {
+    const mask = Number($('selCalTarget').value);
+    const voltage = Number($('txtCalV1').value);
+    if (!isFinite(voltage)) { alert('Enter a valid voltage for Point 1.'); return; }
+    const res = await api('/api/cal-step1', { mask, voltage });
+    if (res.ok) {
+      $('btnCalStep2').disabled = false;
+      $('lblCalMsg').style.color = 'var(--good)';
+      $('lblCalMsg').textContent = `Point 1 captured at ${voltage.toFixed(4)} V! Apply Point 2 voltage and click Step 2.`;
+      await refreshCalModal();
+    } else {
+      $('lblCalMsg').style.color = 'var(--bad)';
+      $('lblCalMsg').textContent = 'Error: ' + (res.error || 'Failed to capture Point 1');
+    }
+  });
+
+  $('btnCalStep2').addEventListener('click', async () => {
+    const mask = Number($('selCalTarget').value);
+    const voltage = Number($('txtCalV2').value);
+    if (!isFinite(voltage)) { alert('Enter a valid voltage for Point 2.'); return; }
+    const res = await api('/api/cal-step2', { mask, voltage });
+    if (res.ok) {
+      $('btnCalStep2').disabled = true;
+      $('lblCalMsg').style.color = 'var(--good)';
+      $('lblCalMsg').textContent = `Calibration saved to Circular EEPROM Slot ${res.slot} (Seq ${res.seq})!`;
+      await refreshCalModal();
+    } else {
+      $('lblCalMsg').style.color = 'var(--bad)';
+      $('lblCalMsg').textContent = 'Error: ' + (res.error || 'Calibration failed (ensure Point 2 differs from Point 1 and 3V3 is wired to AREF)');
+    }
+  });
+
+  $('btnCalReset').addEventListener('click', async () => {
+    const mask = Number($('selCalTarget').value);
+    const name = $('selCalTarget').selectedOptions[0].textContent;
+    if (!confirm(`Reset ${name} back to default 0-3.3V in EEPROM?`)) return;
+    const res = await api('/api/cal-reset', { mask });
+    if (res.ok) {
+      $('lblCalMsg').style.color = 'var(--accent)';
+      $('lblCalMsg').textContent = `Reset ${name} to 0-3.3V default (EEPROM Slot ${res.slot}, Seq ${res.seq}).`;
+      await refreshCalModal();
+    }
+  });
+
+  // --- Main Real-Time Polling Loop (100 ms) ---
+  async function pollLoop() {
+    try {
+      const res = await api(`/api/poll?since=${lastSampleId}`);
+      state.connected = !!res.connected;
+      state.wantConnection = !!res.wantConnection;
+      state.logging = !!res.logging;
+      state.port = res.port || '';
+      state.fwVersion = res.fwVersion || '';
+      if (res.calInfo) state.calInfo = res.calInfo;
+
+      if (res.resetGeneration && res.resetGeneration !== window.__lastGen) {
+        window.__lastGen = res.resetGeneration;
+        clearDataStore();
+        lastSampleId = -1;
+      }
+
+      if (res.rows && res.rows.length > 0) {
+        ingestBatch(res.rows);
+      }
+
+      // Sync UI controls with backend status
+      if (!$('txtCsvPath').value && res.csvPath) $('txtCsvPath').value = res.csvPath;
+      $('btnConnect').textContent = (state.connected || state.wantConnection) ? 'Disconnect' : 'Connect';
+      $('btnConnect').className = (state.connected || state.wantConnection) ? '' : 'primary';
+
+      $('btnStartStop').textContent = state.logging ? 'Stop Logging' : 'Start Logging';
+      $('btnStartStop').className = state.logging ? 'danger' : 'good';
+      $('txtCsvPath').readOnly = state.logging;
+      $('btnBrowseCsv').disabled = state.logging;
+      $('btnCalWizard').disabled = state.logging;
+      $('selPort').disabled = state.logging || state.connected;
+
+      $('lblLoggedInfo').textContent = state.logging
+        ? `LOGGING: ${res.loggedCount.toLocaleString()} rows (Auto-Saved)`
+        : `Logged: ${res.loggedCount.toLocaleString()}`;
+
+      const dot = $('statusDot');
+      if (state.connected) {
+        dot.className = 'status-dot live';
+        $('lblStatus').textContent = state.logging
+          ? `LOGGING ACTIVE on ${state.port} (${state.fwVersion || 'Arduino'}) -> ${res.csvFileName} (Sleep Blocked, Auto-Saving Every Row)`
+          : `Connected to ${state.port} (${state.fwVersion || 'Arduino Nano'}) — Live Streaming`;
+      } else if (state.wantConnection) {
+        dot.className = 'status-dot err';
+        $('lblStatus').textContent = `DISCONNECTED from ${state.port}! CSV is safe. Auto-reconnecting when plugged back in...`;
+        showAlert('error', `Arduino disconnected from ${state.port}! Auto-saved data is safe. Plug back in to resume automatically.`);
+      } else {
+        dot.className = 'status-dot';
+        $('lblStatus').textContent = res.statusMessage || 'Ready. Select a COM port and click Connect or Start Logging.';
+      }
+
+      const calCount = [0,1,2,3,4,5].filter(i => (state.calInfo.mask & (1 << i)) !== 0).length;
+      const eeStr = state.calInfo.slot >= 0 ? `Slot ${state.calInfo.slot}/15 (Seq ${state.calInfo.seq}, ${calCount}/6 cal)` : 'Default 0-3.3V';
+      $('lblRightMeta').textContent = `Points: ${data.t.length.toLocaleString()} | EEPROM: ${eeStr}`;
+    } catch {
+      $('statusDot').className = 'status-dot err';
+      $('lblStatus').textContent = 'Backend connection lost (PowerShell server stopped).';
+    }
+  }
+
+  window.addEventListener('beforeunload', (e) => {
+    if (state.logging) {
+      e.preventDefault();
+      e.returnValue = 'Logging is currently active. Are you sure you want to close?';
+    } else {
+      try { navigator.sendBeacon('/api/window-closed', ''); } catch {}
+    }
+  });
+
+  resizeCanvas();
+  refreshPorts();
+  setInterval(pollLoop, 100);
+})();
+</script>
+</body>
+</html>
